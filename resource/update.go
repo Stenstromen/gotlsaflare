@@ -162,6 +162,14 @@ func ResourceUpdate(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("no ports specified. Please specify at least one port using --tcp-port, --tcp25, --tcp465, or --tcp587")
 	}
 
+	if daneTa {
+		taSel := selector
+		if taSel == -1 {
+			taSel = 0
+		}
+		warnDaneTA(cmd.ErrOrStderr(), daneEE, taSel)
+	}
+
 	// Process all ports
 	for _, port := range ports {
 		handlePortUpdate(port)

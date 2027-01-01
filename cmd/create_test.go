@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -116,5 +117,14 @@ func TestAddCommonFlags(t *testing.T) {
 		if testCmd.Flags().Lookup(flagName) == nil {
 			t.Errorf("addCommonFlags did not add flag '%s'", flagName)
 		}
+	}
+}
+
+func TestCreateCmd_DANEDiscouragementHelp(t *testing.T) {
+	if usage := createCmd.Flags().Lookup("dane-ee").Usage; !strings.Contains(usage, "recommended") {
+		t.Errorf("expected --dane-ee usage to recommend DANE-EE, got %q", usage)
+	}
+	if usage := createCmd.Flags().Lookup("dane-ta").Usage; !strings.Contains(usage, "discouraged") {
+		t.Errorf("expected --dane-ta usage to discourage DANE-TA, got %q", usage)
 	}
 }
