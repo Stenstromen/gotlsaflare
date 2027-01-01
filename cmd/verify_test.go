@@ -1,6 +1,9 @@
 package cmd
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestVerifyCmd_Structure(t *testing.T) {
 	if verifyCmd == nil {
@@ -57,4 +60,13 @@ func TestVerifyCmd_Registered(t *testing.T) {
 		}
 	}
 	t.Fatal("verify command is not registered")
+}
+
+func TestVerifyCmd_DANEDiscouragementHelp(t *testing.T) {
+	if usage := verifyCmd.Flags().Lookup("dane-ee").Usage; !strings.Contains(usage, "recommended") {
+		t.Errorf("expected --dane-ee usage to recommend DANE-EE, got %q", usage)
+	}
+	if usage := verifyCmd.Flags().Lookup("dane-ta").Usage; !strings.Contains(usage, "discouraged") {
+		t.Errorf("expected --dane-ta usage to discourage DANE-TA, got %q", usage)
+	}
 }

@@ -9,12 +9,13 @@
   - [Installation via Homebrew (MacOS/Linux - x86\_64/arm64)](#installation-via-homebrew-macoslinux---x86_64arm64)
   - [Download and Run Binary](#download-and-run-binary)
   - [Build and Run Binary](#build-and-run-binary)
+  - [DANE-EE(3) vs DANE-TA(2)](#dane-ee3-vs-dane-ta2)
   - [Example Usage](#example-usage)
   - [Verify TLSA Records](#verify-tlsa-records)
   - [Practical Usage](#practical-usage)
-    - [Create TLSA Record, DANE-EE (3 1 1) and DANE-TA (2 0 1)](#create-tlsa-record-dane-ee-3-1-1-and-dane-ta-2-0-1)
-    - [Create TLSA Record, DANE-TA (2 0 1) only](#create-tlsa-record-dane-ta-2-0-1-only)
-    - [Create TLSA Record, DANE-EE (3 1 1) only (default)](#create-tlsa-record-dane-ee-3-1-1-only-default)
+    - [Create TLSA Record, DANE-EE (3 1 1) only (default, recommended)](#create-tlsa-record-dane-ee-3-1-1-only-default-recommended)
+    - [Create TLSA Record, DANE-EE (3 1 1) and DANE-TA (2 0 1) (discouraged)](#create-tlsa-record-dane-ee-3-1-1-and-dane-ta-2-0-1-discouraged)
+    - [Create TLSA Record, DANE-TA (2 0 1) only (discouraged)](#create-tlsa-record-dane-ta-2-0-1-only-discouraged)
     - [Create TLSA Record with SHA2-512 matching type](#create-tlsa-record-with-sha2-512-matching-type)
     - [Create TLSA Record with SHA2-512 matching type for both DANE-EE and DANE-TA](#create-tlsa-record-with-sha2-512-matching-type-for-both-dane-ee-and-dane-ta)
     - [LetsEncrypt Certbot renewal hook](#letsencrypt-certbot-renewal-hook)
@@ -52,6 +53,20 @@ brew install stenstromen/tap/gotlsaflare
 go build
 ./gotlsaflare
 ```
+
+## DANE-EE(3) vs DANE-TA(2)
+
+> [!WARNING]
+> **Prefer `DANE-EE(3)` (the default) over `DANE-TA(2)`.** `DANE-TA(2)` is supported for advanced setups, but it carries significant operational and security pitfalls under [RFC 7672](https://datatracker.ietf.org/doc/html/rfc7672).
+
+Key caveats with `DANE-TA(2)` for SMTP:
+
+1. **Full chain transmission required ([RFC 7672 §3.1.2](https://datatracker.ietf.org/doc/html/rfc7672#section-3.1.2)):** SMTP clients are not expected to carry public CA trust anchor lists. Your server must transmit the full certificate chain up to and including the pinned trust anchor (even if it is a self-signed root CA).
+2. **Name-set validation pitfalls ([RFC 7672 §3.2.2](https://datatracker.ietf.org/doc/html/rfc7672#section-3.2.2), [§3.2.3](https://datatracker.ietf.org/doc/html/rfc7672#section-3.2.3), [§2.2.2](https://datatracker.ietf.org/doc/html/rfc7672#section-2.2.2)):** Unlike `DANE-EE(3)`, `DANE-TA(2)` requires hostname checks whose allowed name set depends on how the MX host was resolved, which is subtle around DNSSEC/non-DNSSEC domains and mail relays.
+3. **Revocation does not work reliably:** SMTP clients are not required to check CRLs or OCSP. If a leaf certificate is compromised and revoked, it remains valid under `DANE-TA(2)` until it expires unless you temporarily replace the record with `DANE-EE(3)`.
+4. **Combining `DANE-EE(3)` and `DANE-TA(2)` weakens revocation:** Because only one published TLSA record needs to match, adding `DANE-TA(2)` alongside `DANE-EE(3)` allows any other valid (or revoked) certificate issued by that CA to be accepted. A CA compromise also lets an attacker issue accepted certificates, whereas `DANE-EE(3)` pins only your certificate's key.
+5. **Which CA certificate gets pinned:** `gotlsaflare` hashes the **last** certificate in the provided PEM or presented TLS chain. In typical ACME/Let's Encrypt `fullchain.pem` files, the last certificate is an **intermediate CA** (such as E7 or E8) rather than a root CA. Because ACME clients cannot pick which intermediate CA issues a renewal, pinning an intermediate still forces DNS updates on renewal while inheriting all `DANE-TA(2)` revocation caveats. `DANE-TA(2)` is mainly useful when intentionally pinning a stable root CA across a clustered fleet of SMTP servers.
+6. **Selectors and matching types:** `gotlsaflare` only supports hashed matching types `SHA2-256 (1)` and `SHA2-512 (2)` (avoiding `Full(0)` matching type per RFC 7672 §3.1.3). With `DANE-TA(2)`, prefer selector `0` (full certificate, the default for `--dane-ta`) rather than `SPKI(1)`, since clients cannot reliably augment a missing chain from a bare public key.
 
 ## Example Usage
 
@@ -144,25 +159,29 @@ gotlsaflare verify --url example.com --subdomain email --tcp25 --dane-ta --cert 
 
 ## Practical Usage
 
-### Create TLSA Record, DANE-EE (3 1 1) and DANE-TA (2 0 1)
+### Create TLSA Record, DANE-EE (3 1 1) only (default, recommended)
+
+```bash
+export TOKEN="# Cloudflare API TOKEN"
+gotlsaflare create --url example.com --subdomain email --tcp25 --cert path/to/certificate.pem
+```
+
+### Create TLSA Record, DANE-EE (3 1 1) and DANE-TA (2 0 1) (discouraged)
+
+> **Note:** Combining `DANE-TA(2)` with `DANE-EE(3)` carries the caveats described in [DANE-EE(3) vs DANE-TA(2)](#dane-ee3-vs-dane-ta2).
 
 ```bash
 export TOKEN="# Cloudflare API TOKEN"
 gotlsaflare create --url example.com --subdomain email --tcp25 --dane-ta --cert path/to/fullchain.pem
 ```
 
-### Create TLSA Record, DANE-TA (2 0 1) only
+### Create TLSA Record, DANE-TA (2 0 1) only (discouraged)
+
+> **Note:** Review the RFC 7672 caveats in [DANE-EE(3) vs DANE-TA(2)](#dane-ee3-vs-dane-ta2) before using `DANE-TA(2)`.
 
 ```bash
 export TOKEN="# Cloudflare API TOKEN"
 gotlsaflare create --url example.com --subdomain email --tcp25 --dane-ta --no-dane-ee --cert path/to/fullchain.pem
-```
-
-### Create TLSA Record, DANE-EE (3 1 1) only (default)
-
-```bash
-export TOKEN="# Cloudflare API TOKEN"
-gotlsaflare create --url example.com --subdomain email --tcp25 --cert path/to/certificate.pem
 ```
 
 ### Create TLSA Record with SHA2-512 matching type

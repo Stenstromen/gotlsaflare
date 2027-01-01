@@ -122,6 +122,10 @@ func ResourceVerify(cmd *cobra.Command, args []string) error {
 		taSel = 0
 	}
 
+	if daneTa {
+		warnDaneTA(cmd.ErrOrStderr(), daneEE, taSel)
+	}
+
 	host := subdomain + "." + url
 	var fileCerts []*x509.Certificate
 	var fileChecks []verifyCheck
